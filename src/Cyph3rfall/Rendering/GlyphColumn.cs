@@ -3,9 +3,8 @@ using Cyph3rfall.Models;
 namespace Cyph3rfall.Rendering;
 
 /// <summary>
-/// The pool of characters drawn in the rain. Ported from the macOS app's
-/// matrixGlyphPool (GlyphColumn.swift): ~80% half-width katakana, ~12% symbols,
-/// ~5% digits, ~3% uppercase Latin — achieved by weighting katakana 4x.
+/// 中文版字符集：以 23 个常用简体汉字替代原版半角片假名，保留数字、大写
+/// 英文字母与符号池，权重与原版一致（汉字 4x、符号 2x、数字与字母各 1x）。
 /// </summary>
 public static class MatrixGlyphPool
 {
@@ -13,16 +12,14 @@ public static class MatrixGlyphPool
 
     private static char[] Build()
     {
-        var katakana = new List<char>();
-        for (int cp = 0xFF65; cp <= 0xFF9F; cp++)
-            katakana.Add((char)cp);
+        char[] hanzi = "矩阵代码世界网络数据未来密钥节点信号终端系统光".ToCharArray();
 
         char[] symbols = "!@#$%&*+-=<>?|\\/:~^".ToCharArray();
         char[] digits = "0123456789".ToCharArray();
         char[] latin = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".ToCharArray();
 
         var pool = new List<char>();
-        for (int i = 0; i < 4; i++) pool.AddRange(katakana);
+        for (int i = 0; i < 4; i++) pool.AddRange(hanzi);
         pool.AddRange(symbols);
         pool.AddRange(symbols);
         pool.AddRange(digits);

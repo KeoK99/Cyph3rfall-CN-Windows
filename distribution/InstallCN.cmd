@@ -14,7 +14,7 @@ if not exist "%~dp0Cyph3rfallCN.scr" (
 )
 if exist "%SystemRoot%\System32\Cyph3rfall.scr" (
   echo Close Screen Saver Settings and quit the optional tray app before updating.
-  choice /M "Replace the installed Cyph3rfall screen saver with version 1.0"
+  choice /M "Replace the installed Cyph3rfall screen saver with version 1.1"
   if errorlevel 2 exit /b 1
   if not errorlevel 1 exit /b 1
 )

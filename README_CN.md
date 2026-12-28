@@ -1,88 +1,63 @@
-# Cyph3rfall 中文版（Windows x64）
+# Cyph3rfall 中文版 1.1（Windows x64）
 
-本仓库基于 [Cyph3rfall for Windows 1.0](https://github.com/ikaazu/Cyph3rfall-Windows) 的官方发行包制作中文字符集改版：将雨滴字头中的日文半角片假名替换为简体汉字，保留原有的数字、英文与符号池，其余功能保持不变。
+基于 [Cyph3rfall for Windows](https://github.com/ikaazu/Cyph3rfall-Windows) 源码制作的中文增强版：保留中文雨滴字符集，并将**时间与日期改为由持续下落的字符组成的动态浮雕效果**。
 
-## 中文改动摘要
+## 1.1 版改动
 
-| 项目 | 原版 | 中文版 |
+| 项目 | 1.0 中文版 | 1.1 中文版 |
 | --- | --- | --- |
-| 雨滴字头字符集 | 半角片假名 `U+FF65–U+FF9F`（58 个） | 简体汉字 23 个 |
-| 数字 / 英文 / 符号池 | `0-9`、`A-Z`、符号 | 完全保留 |
-| 字符选取方式 | 每条雨流随机取 4 个字符 | 不变 |
-| 运行平台 | Windows 11 x64 | Windows 11 x64 |
+| 雨滴字符集 | 23 个简体汉字 + 数字/英文/符号 | 不变（已直接整合进源码） |
+| 时间 / 日期 | 普通文字叠加层 | **下落字符构成的动态浮雕字** |
+| 浮雕质感 | 无 | 左上光源梯度明暗 + 流动光泽 + 右下投影 |
+| 版本标识 | 1.0 | 1.1（设置页 About / 文件版本同步） |
+
+**动态浮雕时钟的实现**：先把当前时间与日期栅格化为高度掩模，按 3×3 平滑后计算左上方向的梯度得到凸起浮雕明暗；时钟区域内的每个字符格持续向下滚动并随机更换为雨滴字符（汉字、数字、英文、符号），叠加随时间流动的光泽与 1px 右下投影。掩模按内容缓存，时间文本变化时重建，每帧只重绘可见字符。
+
+原有设置项全部保留：`Show local time`、`Show date`、`Let rain show through the time and date`、`Match the rain color preset or Spectrafall cycle color`、`Size`、`ClockFont`，以及时钟在画面上方轻微漂移以减轻静态像素。
 
 中文字符集：`矩阵代码世界网络数据未来密钥节点信号终端系统光`
 
 ## 文件清单
 
-成品目录（`Cyph3rfall-Windows-1.0-x64-CN/`）：
+成品目录（`Cyph3rfall-Windows-1.1-x64-CN/`）：
 
-- `Cyph3rfallCN.scr` — 中文版屏保主程序（约 75 MB，含 .NET 运行时，未纳入 Git 仓库）
-- `InstallCN.cmd` — 中文版安装脚本，安装时将自身复制为 `%SystemRoot%\System32\Cyph3rfall.scr`
+- `Cyph3rfallCN11.scr` — 1.1 中文版屏保主程序（Windows x64，.NET 10 单文件自包含，约 72 MiB）
+- `InstallCN.cmd` — 中文版安装脚本，右键「以管理员身份运行」，安装为 `%SystemRoot%\System32\Cyph3rfall.scr`
 - `中文说明_CN.txt` — 面向普通用户的中文安装、使用与卸载说明
-- `README_CN.md` — 本文件，中文技术说明与复现方法
+- `README_CN.md` — 本文件，中文技术说明与构建方法
 
-补丁与分析脚本（`cn/`）：
+源码改动：
 
-- `patch_CN.py` — 修改主程序集 `#US` 字符串堆与 `MatrixGlyphPool.Build` 的 IL，并生成初版补丁
-- `rebuild_CN.py` — 按 .NET 单文件 bundle 规范重建中文版 `.scr`
-- `analyze_CN.py` — 基于 `dnfile` 列出类型与方法定义
-- `ildump_CN.py` — CIL 反汇编工具，用于核对补丁前后的 IL 指令
-- `Cyph3rfall_patched_CN.dll` — 补丁后的主程序集（128,000 字节，用于核对）
+- `src/Cyph3rfall/Rendering/EmbossClock.cs` — 1.1 新增：动态浮雕字符时钟渲染器
+- `src/Cyph3rfall/Rendering/Overlays.cs` — 时钟叠加层接入 `EmbossClock`
+- `src/Cyph3rfall/Rendering/GlyphColumn.cs` — 中文字符集 `MatrixGlyphPool`
+- `src/Cyph3rfall/Cyph3rfall.csproj` — 版本号 1.1.0.0
 
-## 技术实现
+`cn/` 目录保留 1.0 版二进制补丁脚本（`patch_CN.py`、`rebuild_CN.py`、`analyze_CN.py`、`ildump_CN.py`）作为历史参考；1.1 版直接由源码构建，无需二进制补丁。
 
-原版 `.scr` 是 .NET 10 单文件打包的 Windows PE64 程序（Win32 GUI 子系统），包含 456 个内嵌条目，主程序集 `Cyph3rfall.dll` 以 raw DEFLATE 压缩内嵌在偏移 `0x987e00`，压缩长度 `0x11460`；bundle 头位于 `0x47eddec`，宿主内指针位于 `0x7f9b70`。
+## 从源码构建
 
-排查全部 IL 与资源后确认，唯一日文来源是 `MatrixGlyphPool.Build` 中循环生成的半角片假名 `U+FF65–U+FF9F`。补丁流程：
-
-1. 复用元数据 `#US` 堆中一个未使用的等长字符串槽（偏移 `0x13a60 + 0x34c`，长度 48 字节），写入 23 个简体汉字的 UTF-16LE 串。
-2. 将 `MatrixGlyphPool.Build` 的 IL（`0x459c`，39 字节）替换为 `newobj List<char>()` → `ldstr` → `string.ToCharArray()` → `List<char>.AddRange()`，其余字节用 `nop` 填充以保持长度不变。
-3. 用 zopfli 以 raw DEFLATE 重新压缩主程序集，压缩结果小于原槽位长度。
-4. 按 .NET 单文件 bundle 规范重建：更新 entry 0 的压缩长度，平移后续全部条目与 `deps.json`、`runtimeconfig.json` 的偏移，修正宿主中的 bundle 头指针。
-5. 清除已失效的 Authenticode 安全目录（Data Directory 4），重新计算 PE 校验和。
-
-## 复现方法
-
-需要 Windows x64、Python 3 及依赖 `dnfile`、`zopfli`。
+需要 Windows x64 与 .NET 10 SDK（`global.json` 指定 10.0.400，`rollForward: latestPatch`）：
 
 ```bash
-pip install dnfile zopfli
+dotnet test
+dotnet publish src/Cyph3rfall/Cyph3rfall.csproj -c Release -p:PublishProfile=Portable
 ```
 
-先从原版 `Cyph3rfall.scr` 解压出 entry 0（保存为 `Cyph3rfall_extracted.dll`）：
-
-```python
-import struct, zlib
-d = open("Cyph3rfall.scr", "rb").read()
-p = 0x47eddec + 12
-def s7(p):
-    b0 = d[p]; p += 1
-    if b0 < 0x80: ln = b0
-    else:
-        b1 = d[p]; p += 1
-        ln = ((b1 << 7) | (b0 & 0x7f))
-    return d[p:p+ln], p + ln
-_, p = s7(p); p += 40
-off, size, csize = struct.unpack_from("<qqq", d, p)
-open("Cyph3rfall_extracted.dll", "wb").write(zlib.decompress(d[off:off+csize], -15))
-```
-
-随后运行 `patch_CN.py` 生成 `Cyph3rfall_patched_CN.dll`，再运行 `rebuild_CN.py` 生成 `Cyph3rfallCN.scr`。脚本中 `SRC_DIR`、`OUT_DIR`、`PATCHED_DLL` 为本地绝对路径，按需修改。
+`artifacts/publish/Portable/` 下生成单文件 `Cyph3rfall.exe`，将其复制并改名为 `Cyph3rfallCN11.scr` 即可作为屏保使用或安装。
 
 ## 验证结果
 
-- 重建后全部 456 个 bundle 条目解压与尺寸校验通过；`deps.json`、`runtimeconfig.json` 位置正确。
-- 中文版 `.scr` 已在 Windows 实机启动，无异常报错。
-- 补丁后 IL 反汇编确认字头来源为 23 个简体汉字，无日文片假名残留。
+- `dotnet test` 全部通过（含字符集、时钟、渲染与设置测试）。
+- 中文版 `.scr` 已在 Windows 实机启动并核对时钟/日期字符浮雕效果。
 
 ## 已知限制
 
-- 修改后原数字签名失效，SmartScreen 可能提示「未知发布者」，确认来源后选择「仍要运行」。
-- 偏移与 IL 布局针对 Cyph3rfall for Windows 1.0 x64，不适用于其他版本或其他平台。
-- 不适用于 macOS：`.scr` 为 Windows PE 程序。macOS 需使用作者独立发布的 Swift/AppKit 版本（v2.0.1，见 cyph3rfall.app），该版本与本补丁不兼容。
-- 75 MB 的 `Cyph3rfallCN.scr` 超过 GitHub Contents API 单文件大小限制，因此未纳入 Git 仓库；请按上述复现步骤生成，或从本地成品目录获取。
+- 修改后原数字签名失效；Windows SmartScreen 可能提示「未知发布者」，确认来源后选择「仍要运行」。
+- 仅适用于 Windows 11 x64；不适用于 macOS（`.scr` 为 Windows PE 程序，macOS 需使用作者独立发布的 Swift/AppKit 版本）。
+- 时钟效果依赖字体与 DPI 缩放，极端窄屏下会自动缩小以适配宽度。
+- 72 MiB 的 `Cyph3rfallCN11.scr` 超过 GitHub Contents API 单文件大小限制，不纳入 Git 仓库；请从 Release 资产下载或按上述步骤构建。
 
 ## 致谢与许可
 
-原项目由 Greg Stock（ikaazu）开发，官网 <https://cyph3rfall.app>，原仓库 <https://github.com/ikaazu/Cyph3rfall-Windows>。本中文版仅修改字符集与打包结构，版权归原作者所有。
+原项目由 Greg Stock（ikaazu）开发，官网 <https://cyph3rfall.app>，原仓库 <https://github.com/ikaazu/Cyph3rfall-Windows>。本中文增强版仅修改字符集、时钟渲染与版本信息，版权归原作者所有。

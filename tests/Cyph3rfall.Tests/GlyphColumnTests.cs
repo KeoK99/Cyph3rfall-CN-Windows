@@ -137,12 +137,14 @@ public class GlyphColumnTests
     }
 
     [Fact]
-    public void MatrixGlyphPool_IsNotEmptyAndWeightsKatakanaHeaviest()
+    public void MatrixGlyphPool_IsNotEmptyAndWeightsHanziHeaviest()
     {
         Assert.NotEmpty(MatrixGlyphPool.Glyphs);
 
+        int hanziCount = MatrixGlyphPool.Glyphs.Count(c => c is >= '一' and <= '鿿');
         int katakanaCount = MatrixGlyphPool.Glyphs.Count(c => c is >= '･' and <= 'ﾟ');
-        Assert.True(katakanaCount > MatrixGlyphPool.Glyphs.Length / 2,
-            "Katakana should dominate the glyph pool (weighted 4x in the source).");
+        Assert.Equal(0, katakanaCount);
+        Assert.True(hanziCount > MatrixGlyphPool.Glyphs.Length / 2,
+            "Hanzi should dominate the CN glyph pool (weighted 4x in the source).");
     }
 }

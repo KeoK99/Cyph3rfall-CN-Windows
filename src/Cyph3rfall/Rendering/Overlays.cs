@@ -52,52 +52,21 @@ public sealed partial class RainCanvas
         return (time,date);
     }
 
-    private DrawingGroup? _clockDrawing;
-    private (string Time, string Date, string Font, double Size, double Dpi,
-        double Width, double Height, Color TimeColor, Color DateColor) _clockKey;
-
     private void DrawOverlay(DrawingContext dc)
     {
         var s = Settings;
         if (s.PrimaryDisplayOnly && !IsPrimary || !(s.MessageEnabled || s.ShowClock || s.ShowDate)) return;
         var palette = Palette();
         var now = DateTime.Now;
-        var center = ClockCenter(ActualWidth, ActualHeight, _time);
         var colors = ClockColors(palette, s.ClockColorTiedToPreset, s.TranslucentClock);
-
-        FormattedText Line(string text, string font, double em, Color color) =>
-            new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(font),
-                Math.Max(1,em), new SolidColorBrush(color), _dpi.PixelsPerDip);
 
         if (s.ShowClock || s.ShowDate)
         {
-            // Reuse shaped text and its layout while only the position changes.
             string timeText = s.ShowClock ? now.ToString("t") : "";
             string dateText = s.ShowDate ? now.ToString("D") : "";
-            var key = (timeText,dateText,s.ClockFont,s.ClockSize,_dpi.PixelsPerDip,
-                ActualWidth,ActualHeight,colors.Time,colors.Date);
-            if (_clockDrawing == null || _clockKey != key)
-            {
-                string font = ClockFonts.Installed.Resolve(s.ClockFont);
-                var time = s.ShowClock ? Line(timeText,font,s.ClockSize,colors.Time) : null;
-                var date = s.ShowDate ? Line(dateText,font,s.ClockSize * .39,colors.Date) : null;
-                double gap = time != null && date != null ? s.ClockSize * .035 : 0;
-                double height = (time?.Height ?? 0) + gap + (date?.Height ?? 0);
-                double width = Math.Max(time?.Width ?? 0, date?.Width ?? 0);
-                double scale = Math.Min(1, Math.Min(ActualHeight * .2 / height, ActualWidth * .83 / Math.Max(1,width)));
-                var drawing = new DrawingGroup { Transform = new ScaleTransform(scale,scale) };
-                using (var context = drawing.Open())
-                {
-                    if (time != null) context.DrawText(time,new Point(-time.Width / 2,-height / 2));
-                    if (date != null) context.DrawText(date,new Point(-date.Width / 2,height / 2 - date.Height));
-                }
-                drawing.Freeze();
-                _clockDrawing = drawing;
-                _clockKey = key;
-            }
-            dc.PushTransform(new TranslateTransform(center.X,center.Y));
-            dc.DrawDrawing(_clockDrawing);
-            dc.Pop();
+            DrawEmbossClock(dc, timeText, dateText,
+                colors.Time, colors.Date, ClockFonts.Installed.Resolve(s.ClockFont),
+                s.ClockSize, s.TranslucentClock);
         }
         if (MessageRow is { Lit: > 0 } row)
             DrawMessage(dc, row, palette);

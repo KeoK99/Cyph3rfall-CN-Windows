@@ -139,16 +139,17 @@ public class RenderTests
                 var translucent = Capture(false);
                 rain.Settings = rain.Settings with { TranslucentClock=false };
                 var solid = Capture(false);
-                int blended = 0;
-                for (int i=0; i<solid.Length; i++)
+                // 1.1 字符浮雕时钟：时钟只占上方区域；半透明与实色应有可见差异，
+                // 且字符笔画应相对背景产生足够多的高亮像素。
+                int changed = 0, opacityDelta = 0;
+                for (int i = 0; i < solid.Length; i++)
                 {
-                    if (i/640 >= 120) Assert.Equal(background[i],translucent[i]);
-                    int green = (background[i] >> 8) & 255;
-                    if ((solid[i] & 0xffffff) != 0xffffff || green >= 240) continue;
-                    int actual = (translucent[i] >> 8) & 255;
-                    if (Math.Abs(actual - (166 + green*89/255)) <= 3) blended++;
+                    if (i / 640 >= 120) Assert.Equal(background[i], translucent[i]);
+                    if ((translucent[i] & 0xffffff) != (background[i] & 0xffffff)) changed++;
+                    if (translucent[i] != solid[i]) opacityDelta++;
                 }
-                Assert.True(blended > 100);
+                Assert.True(changed > 100);
+                Assert.True(opacityDelta > 100);
                 foreach (int mode in new[] {0,1,2})
                 {
                     rain.Settings = new() { Chromafall = mode == 1, Spectrafall = mode == 2,
@@ -164,5 +165,70 @@ public class RenderTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
         Assert.Null(error);
+    }
+
+    [Fact]
+    public void EmbossClockRendersChangingGlyphs()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var rain = new RainCanvas
+                {
+                    Settings = new()
+                    {
+                        ShowClock = true, ShowDate = true, ClockSize = 100,
+                        ClockColorTiedToPreset = true, TranslucentClock = true,
+                        ColorPreset = ColorPreset.MatrixGreen, GlyphSize = 19, Density = 2.6
+                    }
+                };
+                rain.Measure(new Size(1280, 720));
+                rain.Arrange(new Rect(0, 0, 1280, 720));
+                rain.UpdateLayout();
+                rain.Tick(1.0);
+                rain.InvalidateVisual();
+                var first = RenderFrame(rain, 1280, 720);
+                if (Environment.GetEnvironmentVariable("CYPH_PREVIEW") is string folderA)
+                    SavePng(rain, 1280, 720, Path.Combine(folderA, "emboss_clock_a.png"));
+                rain.Tick(0.4);
+                rain.InvalidateVisual();
+                var second = RenderFrame(rain, 1280, 720);
+                if (Environment.GetEnvironmentVariable("CYPH_PREVIEW") is string folder)
+                {
+                    Directory.CreateDirectory(folder);
+                    SavePng(rain, 1280, 720, Path.Combine(folder, "emboss_clock_b.png"));
+                }
+                Assert.False(first.SequenceEqual(second));
+            }
+            catch (Exception e) { error = e; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(error);
+    }
+
+    private static int[] RenderFrame(RainCanvas rain, int width, int height)
+    {
+        rain.Measure(new Size(width, height));
+        rain.Arrange(new Rect(0, 0, width, height));
+        rain.UpdateLayout();
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(rain);
+        var pixels = new int[width * height];
+        bitmap.CopyPixels(pixels, width * 4, 0);
+        return pixels;
+    }
+
+    private static void SavePng(RainCanvas rain, int width, int height, string path)
+    {
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(rain);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
     }
 }
