@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Cyph3rfall.Localization;
 using Cyph3rfall.Models;
 using Cyph3rfall.Rendering;
 using Cyph3rfall.Services;
@@ -17,35 +18,36 @@ public partial class SettingsWindow : Window
     private uint _hotkeyModifiers;
     private bool _isCapturingHotkey;
     private double _customDensity;
+    private UiStrings _strings = UiStrings.SimplifiedChinese;
+    private bool _localizationApplied;
 
     private sealed record RainSpeed(string Name, double Multiplier);
-    private static readonly RainSpeed[] Speeds = [new("Slow", .5), new("Normal", 1), new("Fast", 2)];
+    private static RainSpeed[] Speeds(UiStrings s) =>
+        [new(s.SpeedSlow, .5), new(s.SpeedNormal, 1), new(s.SpeedFast, 2)];
 
     // Round away slider noise so 1.5000000000000002 ties at 1.5 and selects Normal.
-    internal static double NearestSpeed(double value) =>
-        Speeds.MinBy(speed => Math.Abs(speed.Multiplier - Math.Round(value, 10)))!.Multiplier;
+    internal static double NearestSpeed(double value)
+    {
+        double[] multipliers = [.5, 1, 2];
+        return multipliers.MinBy(m => Math.Abs(m - Math.Round(value, 10)));
+    }
 
     public SettingsWindow(Cyph3rfallSettings settings) : this(settings, new SettingsPlacement()) { }
 
     internal SettingsWindow(Cyph3rfallSettings settings, SettingsPlacement placement)
     {
         InitializeComponent();
-        SidebarVersion.Text = $"for Windows    /    Version: {ReleaseCheck.Current}";
-        AboutVersion.Text = $"Version {ReleaseCheck.Current} for Windows";
+        UiLang.ItemsSource = UiStrings.AvailableLanguages.Select(UiStrings.For).ToArray();
+        UiLang.SelectionChanged += (_, _) =>
+        {
+            if (UiLang.SelectedValue is UiLanguage selected) ApplyLanguage(selected);
+        };
         MaxHeight = SystemParameters.WorkArea.Height;
         MaxWidth = SystemParameters.WorkArea.Width;
-        Preset.ItemsSource = Enum.GetValues<ColorPreset>().Select(color => new
-        {
-            Name = ColorPresetPalette.DisplayName(color),
-            Swatch = new SolidColorBrush(ColorPresetPalette.Foreground(color))
-        }).ToArray();
-        Phrase.ItemsSource = new[] { "CYPHΞRFALL", "WAKE UP NEO", "THE MATRIX HAS YOU",
-            "FOLLOW THE WHITE RABBIT", "THERE IS NO SPOON", "FREE YOUR MIND", "KNOCK KNOCK" };
         Face.DisplayMemberPath = nameof(FontOption.Label);
         Face.SelectedValuePath = nameof(FontOption.Preference);
         Phrase.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
             new System.Windows.Controls.TextChangedEventHandler(PhraseChanged), true);
-        Speed.ItemsSource = Speeds;
         Classic.Checked += (_, _) =>
         {
             _customDensity = Density.Value;
@@ -98,7 +100,41 @@ public partial class SettingsWindow : Window
 
     private sealed record FontOption(string Preference, string Label);
 
-    private void SelectClockFont(string preference)
+    private void ApplyLanguage(UiLanguage language)
+    {
+        if (_localizationApplied && _strings.Language == language) return;
+        _localizationApplied = true;
+        _strings = UiStrings.For(language);
+        DataContext = _strings;
+
+        int presetIndex = Preset.SelectedIndex;
+        double? speed = Speed.SelectedValue is double sv ? sv : null;
+        string phrase = Phrase.Text;
+
+        SidebarVersion.Text = string.Format(_strings.SidebarVersionFormat, ReleaseCheck.Current);
+        AboutVersion.Text = string.Format(_strings.AboutVersionFormat, ReleaseCheck.Current);
+        Preset.ItemsSource = Enum.GetValues<ColorPreset>().Select(color => new
+        {
+            Name = ColorPresetPalette.DisplayName(color, _strings),
+            Swatch = new SolidColorBrush(ColorPresetPalette.Foreground(color))
+        }).ToArray();
+        Preset.SelectedIndex = presetIndex;
+        Speed.ItemsSource = Speeds(_strings);
+        Speed.SelectedValue = speed ?? 1d;
+        Phrase.ItemsSource = _strings.MessagePresets;
+        Phrase.Text = phrase;
+        SelectFont(Face, Face.SelectedValue as string ?? ClockFonts.Default);
+        SelectFont(MessageFace, MessageFace.SelectedValue as string ?? "Consolas");
+        if (UpdateStatus.Visibility == Visibility.Visible)
+            UpdateStatus.Text = _strings.CheckingUpdates;
+        UpdateHotkeyDisplay();
+    }
+
+    private void SelectClockFont(string preference) => SelectFont(Face, preference);
+
+    private void SelectMessageFont(string preference) => SelectFont(MessageFace, preference);
+
+    private void SelectFont(System.Windows.Controls.ComboBox box, string preference)
     {
         var fonts = ClockFonts.Installed;
         var options = fonts.Names.Select(name => new FontOption(name,name)).ToList();
@@ -109,15 +145,18 @@ public partial class SettingsWindow : Window
             // regular entry explicitly pins that font instead.
             string fallback = fonts.Resolve(preference);
             string label = preference == ClockFonts.Default
-                ? $"{fallback} (automatic)" : $"{fallback} ({preference} unavailable)";
+                ? string.Format(_strings.FontAutomaticFormat, fallback)
+                : string.Format(_strings.FontUnavailableFormat, fallback, preference);
             options.Insert(0, new FontOption(preference,label));
         }
-        Face.ItemsSource = options;
-        Face.SelectedValue = installed ?? preference;
+        box.ItemsSource = options;
+        box.SelectedValue = installed ?? preference;
     }
 
     private void Apply(Cyph3rfallSettings s)
     {
+        UiLang.SelectedValue = s.Language;
+        ApplyLanguage(s.Language);
         Mode.SelectedIndex = s.Spectrafall ? 2 : s.Chromafall ? 1 : 0;
         Preset.SelectedIndex = (int)s.ColorPreset;
         Cycle.SelectedIndex = s.SpectrafallSpeed;
@@ -132,7 +171,12 @@ public partial class SettingsWindow : Window
         MessageOn.IsChecked = s.MessageEnabled;
         Phrase.Text = RainMessage.Normalize(s.Message);
         UpdateCount(Phrase.Text);
+        SelectMessageFont(s.MessageFont);
+        MessageFontSize.Value = s.MessageSize;
+        MessageHoldSeconds.Value = s.MessageHoldSeconds;
+        MessageHaze.IsChecked = s.MessageHaze;
         Primary.IsChecked = s.PrimaryDisplayOnly;
+        HazeMode.IsChecked = s.HazeMode;
         Clock.IsChecked = s.ShowClock;
         DateOn.IsChecked = s.ShowDate;
         Translucent.IsChecked = s.TranslucentClock;
@@ -148,6 +192,7 @@ public partial class SettingsWindow : Window
 
     private Cyph3rfallSettings Read() => new Cyph3rfallSettings
     {
+        Language = UiLang.SelectedValue is UiLanguage lang ? lang : UiLanguage.SimplifiedChinese,
         Spectrafall = Mode.SelectedIndex == 2, Chromafall = Mode.SelectedIndex == 1,
         ColorPreset = (ColorPreset)Preset.SelectedIndex, SpectrafallSpeed = Cycle.SelectedIndex,
         SpeedMultiplier = Speed.SelectedValue is double speed ? speed : 1,
@@ -155,7 +200,10 @@ public partial class SettingsWindow : Window
         TrailLength = (int)Trail.Value, ColumnSpacingIndex = Spacing.SelectedIndex,
         ShowGlow = Glow.IsChecked == true, ClassicDenseMode = Classic.IsChecked == true,
         MessageEnabled = MessageOn.IsChecked == true, Message = Phrase.Text,
-        PrimaryDisplayOnly = Primary.IsChecked == true, ShowClock = Clock.IsChecked == true,
+        MessageFont = MessageFace.SelectedValue as string ?? "Consolas", MessageSize = MessageFontSize.Value,
+        MessageHoldSeconds = MessageHoldSeconds.Value, MessageHaze = MessageHaze.IsChecked == true,
+        PrimaryDisplayOnly = Primary.IsChecked == true, HazeMode = HazeMode.IsChecked == true,
+        ShowClock = Clock.IsChecked == true,
         TranslucentClock = Translucent.IsChecked == true,
         ShowDate = DateOn.IsChecked == true, ClockColorTiedToPreset = Tint.IsChecked == true,
         ClockFont = Face.SelectedValue as string ?? ClockFonts.Default, ClockSize = ClockSize.Value,
@@ -182,15 +230,15 @@ public partial class SettingsWindow : Window
 
     private void Import(object sender, RoutedEventArgs e) => Attempt(() =>
     {
-        var picker = new OpenFileDialog { Filter = "Cyph3rfall profile|*.json" };
+        var picker = new OpenFileDialog { Filter = _strings.ProfileFilter };
         if (picker.ShowDialog(this) != true) return;
-        if (new FileInfo(picker.FileName).Length > 1048576) throw new InvalidDataException("Profiles must be under 1 MB.");
-        Apply(VisualProfile.Import(File.ReadAllText(picker.FileName),Read()));
+        if (new FileInfo(picker.FileName).Length > 1048576) throw new InvalidDataException(_strings.ProfileTooLarge);
+        Apply(VisualProfile.Import(File.ReadAllText(picker.FileName), Read(), _strings));
     });
 
     private void Export(object sender, RoutedEventArgs e) => Attempt(() =>
     {
-        var picker = new SaveFileDialog { FileName = "Cyph3rfall.json", Filter = "Cyph3rfall profile|*.json" };
+        var picker = new SaveFileDialog { FileName = "Cyph3rfall.json", Filter = _strings.ProfileFilter };
         if (picker.ShowDialog(this) == true) File.WriteAllText(picker.FileName, VisualProfile.Export(Read()));
     });
 
@@ -205,15 +253,15 @@ public partial class SettingsWindow : Window
     {
         CheckButton.IsEnabled = false;
         UpdateStatus.Visibility = Visibility.Visible;
-        UpdateStatus.Text = "Checking Windows releases...";
-        try { UpdateStatus.Text = await ReleaseCheck.CheckAsync(); }
+        UpdateStatus.Text = _strings.CheckingUpdates;
+        try { UpdateStatus.Text = await ReleaseCheck.CheckAsync(_strings); }
         finally { CheckButton.IsEnabled = true; }
     }
 
     private void RecordHotkeyButton_Click(object sender, RoutedEventArgs e)
     {
         _isCapturingHotkey = true;
-        HotkeyDisplay.Text = "Press a key combination…";
+        HotkeyDisplay.Text = _strings.HotkeyPress;
     }
 
     private void ClearHotkeyButton_Click(object sender, RoutedEventArgs e)
@@ -255,7 +303,7 @@ public partial class SettingsWindow : Window
     {
         if (_hotkeyVirtualKey < 0)
         {
-            HotkeyDisplay.Text = "Not set";
+            HotkeyDisplay.Text = _strings.HotkeyNotSet;
             return;
         }
 

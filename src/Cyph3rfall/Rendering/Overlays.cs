@@ -2,6 +2,8 @@ using System.Windows.Media.Imaging;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
+using Cyph3rfall.Models;
+using Color = System.Windows.Media.Color;
 
 namespace Cyph3rfall.Rendering;
 
@@ -55,33 +57,60 @@ public sealed partial class RainCanvas
     private void DrawOverlay(DrawingContext dc)
     {
         var s = Settings;
-        if (s.PrimaryDisplayOnly && !IsPrimary || !(s.MessageEnabled || s.ShowClock || s.ShowDate)) return;
-        var palette = Palette();
-        var now = DateTime.Now;
-        var colors = ClockColors(palette, s.ClockColorTiedToPreset, s.TranslucentClock);
-
-        if (s.ShowClock || s.ShowDate)
-        {
-            string timeText = s.ShowClock ? now.ToString("t") : "";
-            string dateText = s.ShowDate ? now.ToString("D") : "";
-            DrawEmbossClock(dc, timeText, dateText,
-                colors.Time, colors.Date, ClockFonts.Installed.Resolve(s.ClockFont),
-                s.ClockSize, s.TranslucentClock);
-        }
+        if (s.PrimaryDisplayOnly && !IsPrimary) return;
+        if (!s.HazeMode && (s.ShowClock || s.ShowDate))
+            DrawClearClock(dc, s);
+        if (!s.MessageEnabled || (s.HazeMode && s.MessageHaze)) return;
         if (MessageRow is { Lit: > 0 } row)
-            DrawMessage(dc, row, palette);
+            DrawMessage(dc, row, Palette());
+    }
+
+    // 关闭朦胧模式时恢复原清晰字体时钟：直接由 FormattedText 绘制时间与日期，
+    // 保留字体、字号、半透明与颜色联动，并沿用轻微漂移位置。
+    private void DrawClearClock(DrawingContext dc, Cyph3rfallSettings s)
+    {
+        var now = DateTime.Now;
+        string timeText = s.ShowClock ? now.ToString("t") : "";
+        string dateText = s.ShowDate ? now.ToString("D") : "";
+        var colors = ClockColors(Palette(), s.ClockColorTiedToPreset, s.TranslucentClock);
+        string font = ClockFonts.Installed.Resolve(s.ClockFont);
+        FormattedText Shape(string value, double em, Color color) => new(value, CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, new Typeface(font), Math.Max(1, em),
+            new SolidColorBrush(color), 1.0);
+
+        var time = timeText.Length > 0 ? Shape(timeText, s.ClockSize, colors.Time) : null;
+        var date = dateText.Length > 0 ? Shape(dateText, s.ClockSize * 0.38, colors.Date) : null;
+        double gap = time != null && date != null ? s.ClockSize * 0.055 : 0;
+        double totalH = (time?.Height ?? 0) + gap + (date?.Height ?? 0);
+        double totalW = Math.Max(time?.Width ?? 0, date?.Width ?? 0);
+        double scale = Math.Min(1, Math.Min(
+            (ActualHeight * 0.80) / Math.Max(1, totalH),
+            (ActualWidth * 0.94) / Math.Max(1, totalW)));
+        var center = ClockCenter(ActualWidth, ActualHeight, _time);
+
+        dc.PushTransform(new TranslateTransform(center.X - totalW * scale / 2, center.Y - totalH * scale / 2));
+        dc.PushTransform(new ScaleTransform(scale, scale));
+        if (time != null)
+            dc.DrawText(time, new Point((totalW - time.Width) / 2, 0));
+        if (date != null)
+            dc.DrawText(date, new Point((totalW - date.Width) / 2, (time?.Height ?? 0) + gap));
+        dc.Pop();
+        dc.Pop();
     }
 
     private Geometry[] _letters = [];
     private (GlyphRaster Mask, Int32Rect Bounds)[] _letterHalos = [];
+    private (GlyphRaster Mask, Int32Rect Bounds)[] _letterHazeMasks = [];
 
-    private (GlyphRaster, Int32Rect) LetterHalo(Geometry shape)
+    private (GlyphRaster, Int32Rect) LetterHalo(Geometry shape) =>
+        BlurredLetter(shape, (int)Math.Ceiling(12 * _dpi.DpiScaleY));
+
+    private (GlyphRaster, Int32Rect) BlurredLetter(Geometry shape, int radius)
     {
         var bounds = shape.Bounds;
         if (bounds.IsEmpty) return (GlyphRaster.FromPbgra32(new byte[4], 1), Int32Rect.Empty);
         int x = (int)Math.Floor(bounds.Left), y = (int)Math.Floor(bounds.Top);
         int side = (int)Math.Ceiling(Math.Max(bounds.Right - x, bounds.Bottom - y));
-        int radius = (int)Math.Ceiling(12 * _dpi.DpiScaleY);
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
@@ -98,29 +127,58 @@ public sealed partial class RainCanvas
             new Int32Rect(x - radius, y - radius, width, width));
     }
 
+    // 按实际字宽与半倍字距连续排布消息字：字间空白较上一版减半，
+    // 同时保证 36 号等大字号不重叠，并与点亮该字的雨滴列组保持对齐。
+    private double MessageStride(string phrase, double baseStep, double pxSize)
+    {
+        if (string.IsNullOrEmpty(phrase)) return 1;
+        var typeface = new Typeface(ClockFonts.Installed.Resolve(Settings.MessageFont));
+        double widest = 0;
+        foreach (int offset in StringInfo.ParseCombiningCharacters(phrase))
+        {
+            var text = new FormattedText(StringInfo.GetNextTextElement(phrase, offset),
+                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface,
+                Math.Max(1, pxSize), Brushes.White, 1);
+            widest = Math.Max(widest, text.Width);
+        }
+        double desired = widest + Math.Max(2, pxSize * 0.09);
+        return Math.Max(1, desired / Math.Max(1, baseStep));
+    }
+
+    // 消息与时间/日期共用同一套配色，跟随配色联动与半透明时钟开关。
+    private Color MessageInk((Color Trail, Color Head) palette, bool bright)
+    {
+        var (time, date) = ClockColors(palette, Settings.ClockColorTiedToPreset, Settings.TranslucentClock);
+        return bright ? time : date;
+    }
+
     private double PrepareMessage(RainMessage row, double offset, double step, double cell)
     {
+        string font = ClockFonts.Installed.Resolve(Settings.MessageFont);
+        double pxSize = Settings.MessageSize * _dpi.DpiScaleY;
         FormattedText Shape(string value) => new(value, CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, MonoTypeface, cell * .85, Brushes.White, 1);
-        // The atlas draws from the left origin. Center that origin on each track.
-        double shift = (step - Shape("M").Width) / 2;
+            FlowDirection.LeftToRight, new Typeface(font), Math.Max(1, pxSize), Brushes.White, 1);
+        // 单列时保留原有的字模原点微调；跨列时字中心直接对齐列组中点。
+        double shift = row.Stride > 1.01 ? 0 : (step - Shape("M").Width) / 2;
         _letters = new Geometry[row.Letters.Length];
         for (int i = 0; i < row.Letters.Length; i++)
         {
             var text = Shape(row.Letters[i]);
-            double center = offset + (row.First + i + .5) * step;
+            double center = offset + (row.First + (i + 0.5) * row.Stride) * step;
             var glyph = text.BuildGeometry(new Point(Math.Round(center - text.Width / 2), row.Y - text.Height / 2));
             glyph.Freeze();
             _letters[i] = glyph;
         }
+        int hazeRadius = (int)Math.Clamp(Math.Round(pxSize * 0.09), 2d, 6d);
         _letterHalos = _letters.Select(LetterHalo).ToArray();
+        _letterHazeMasks = _letters.Select(g => BlurredLetter(g, hazeRadius)).ToArray();
         return shift;
     }
 
     private void DrawMessage(DrawingContext dc, RainMessage row, (Color Trail, Color Head) palette)
     {
         double a = row.Alpha;
-        var ink = new SolidColorBrush(a > .5 ? palette.Head : palette.Trail)
+        var ink = new SolidColorBrush(MessageInk(palette, a > .5))
             { Opacity = a > .5 ? a : Math.Min(1, a * 1.4) };
         dc.PushTransform(new ScaleTransform(1 / _dpi.DpiScaleX, 1 / _dpi.DpiScaleY));
         for (int i = 0; i < _letters.Length; i++)

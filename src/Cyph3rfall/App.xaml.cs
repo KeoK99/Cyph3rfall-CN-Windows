@@ -43,12 +43,11 @@ public partial class App : Application
         _idleWatcher.Idle += StartRainNow;
         _hotkeyService.Triggered += StartRainNow;
 
-        _trayService = new TrayService(startupService);
+        var initial = _settingsService.Load();
+        _trayService = new TrayService(startupService, Localization.UiStrings.For(initial.Language));
         _trayService.ExitRequested += (_, _) => Shutdown();
         _trayService.StartNowRequested += (_, _) => StartRainNow();
         _trayService.SettingsRequested += (_, _) => OpenSettings();
-
-        var initial = _settingsService.Load();
         _idleWatcher.Start(initial.IdleTimeoutSeconds);
         if (initial.HotkeyVirtualKey >= 0)
             _hotkeyService.Register(initial.HotkeyVirtualKey, initial.HotkeyModifiers);
@@ -89,7 +88,7 @@ public partial class App : Application
             bool registered = _hotkeyService.Register(newSettings.HotkeyVirtualKey, newSettings.HotkeyModifiers);
             if (!registered)
             {
-                MessageBox.Show("That keyboard shortcut is already in use by another application.",
+                MessageBox.Show(Localization.UiStrings.For(newSettings.Language).HotkeyInUse,
                     "Cyph3rfall", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -97,6 +96,8 @@ public partial class App : Application
         {
             _hotkeyService.Unregister();
         }
+
+        _trayService?.SetLanguage(Localization.UiStrings.For(newSettings.Language));
 
         if (!_rainSession.IsActive)
         {

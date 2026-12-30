@@ -28,8 +28,8 @@ public class RainMessageTests
         row.Cross(49, 719, 721);
         Assert.Equal(7u, row.Lit);
         row.Advance(1);
-        Assert.Equal(.65, row.Alpha, 6);
-        row.Advance(1.86);
+        Assert.Equal(.8, row.Alpha, 6);
+        row.Advance(4);
         Assert.Equal(0u, row.Lit);
         row.Advance(7.99);
         row.Cross(49, 719, 721);
@@ -38,6 +38,33 @@ public class RainMessageTests
         row.Cross(49, 719, 721);
         Assert.Equal(2u, row.Lit);
         Assert.Equal(1, row.Alpha);
+    }
+
+    [Fact]
+    public void HoldSecondsDefaultsToFiveAndIsConfigurable()
+    {
+        var row = new RainMessage("A", 3, 600, 20);
+        Assert.Equal(5, row.HoldSeconds);
+        row.Cross(1, 399, 401);
+        Assert.Equal(1u, row.Lit);
+        row.Advance(4.9);
+        Assert.Equal(1u, row.Lit);
+        Assert.True(row.Alpha > 0);
+        row.Advance(.1);
+        Assert.Equal(0u, row.Lit);
+
+        var custom = new RainMessage("A", 3, 600, 20, holdSeconds: 10);
+        custom.Cross(1, 399, 401);
+        custom.Advance(9.9);
+        Assert.Equal(1u, custom.Lit);
+        Assert.True(custom.Alpha > 0);
+        custom.Advance(.1);
+        Assert.Equal(0u, custom.Lit);
+
+        custom.HoldSeconds = 2;
+        custom.Cross(1, 399, 401);
+        custom.Advance(2);
+        Assert.Equal(0u, custom.Lit);
     }
 
     [Fact]
@@ -62,7 +89,8 @@ public class RainMessageTests
             {
                 var canvas = new RainCanvas { Settings = new() { MessageEnabled = true,
                     Message = new string('M', 30), GlyphSize = 32, Density = .1,
-                    ColumnSpacingIndex = spacing, SpeedMultiplier = 4, ShowGlow = false } };
+                    ColumnSpacingIndex = spacing, SpeedMultiplier = 4, ShowGlow = false,
+                    MessageHaze = false } };
                 canvas.Measure(new Size(640,480));
                 canvas.Arrange(new Rect(0,0,640,480));
                 canvas.UpdateLayout();

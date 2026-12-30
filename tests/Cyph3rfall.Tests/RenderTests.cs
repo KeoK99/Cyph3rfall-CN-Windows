@@ -139,12 +139,12 @@ public class RenderTests
                 var translucent = Capture(false);
                 rain.Settings = rain.Settings with { TranslucentClock=false };
                 var solid = Capture(false);
-                // 1.1 字符浮雕时钟：时钟只占上方区域；半透明与实色应有可见差异，
-                // 且字符笔画应相对背景产生足够多的高亮像素。
+                // 1.3 雨幕亮度调制时钟：时钟不新增独立图层，仅提亮已有雨滴；
+                // 半透明与实色应有可见差异，笔画内雨滴应产生足够多的高亮像素。
                 int changed = 0, opacityDelta = 0;
                 for (int i = 0; i < solid.Length; i++)
                 {
-                    if (i / 640 >= 120) Assert.Equal(background[i], translucent[i]);
+                    if (i / 640 >= 320) Assert.Equal(background[i], translucent[i]);
                     if ((translucent[i] & 0xffffff) != (background[i] & 0xffffff)) changed++;
                     if (translucent[i] != solid[i]) opacityDelta++;
                 }
@@ -187,20 +187,119 @@ public class RenderTests
                 rain.Measure(new Size(1280, 720));
                 rain.Arrange(new Rect(0, 0, 1280, 720));
                 rain.UpdateLayout();
-                rain.Tick(1.0);
+                rain.Tick(6.0);
                 rain.InvalidateVisual();
                 var first = RenderFrame(rain, 1280, 720);
                 if (Environment.GetEnvironmentVariable("CYPH_PREVIEW") is string folderA)
-                    SavePng(rain, 1280, 720, Path.Combine(folderA, "emboss_clock_a.png"));
+                {
+                    Directory.CreateDirectory(folderA);
+                    SavePng(rain, 1280, 720, Path.Combine(folderA, "v13_clock_a.png"));
+                }
                 rain.Tick(0.4);
                 rain.InvalidateVisual();
                 var second = RenderFrame(rain, 1280, 720);
                 if (Environment.GetEnvironmentVariable("CYPH_PREVIEW") is string folder)
                 {
                     Directory.CreateDirectory(folder);
-                    SavePng(rain, 1280, 720, Path.Combine(folder, "emboss_clock_b.png"));
+                    SavePng(rain, 1280, 720, Path.Combine(folder, "v13_clock_b.png"));
                 }
                 Assert.False(first.SequenceEqual(second));
+            }
+            catch (Exception e) { error = e; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public void ClockLightNeverDrawsWithoutRain()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var rain = new RainCanvas
+                {
+                    Settings = new() { ShowClock = true, ShowDate = true, ClockSize = 100 }
+                };
+                rain.Measure(new Size(1280, 720));
+                rain.Arrange(new Rect(0, 0, 1280, 720));
+                rain.UpdateLayout();
+                // 雨滴尚未进入画面时，时钟不能凭空绘制任何字符或轮廓。
+                var empty = RenderFrame(rain, 1280, 720);
+                Assert.All(empty, p => Assert.Equal(unchecked((int)0xff000000), p));
+                rain.Tick(3.0);
+                rain.InvalidateVisual();
+                var withRain = RenderFrame(rain, 1280, 720);
+                Assert.Contains(withRain, p => (p & 0xffffff) != 0);
+            }
+            catch (Exception e) { error = e; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public void RainTrailClockSupportsDoubledFontSize()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var rain = new RainCanvas
+                {
+                    Settings = new()
+                    {
+                        ShowClock = true, ShowDate = true, ClockSize = 200,
+                        ClockColorTiedToPreset = true, TranslucentClock = true,
+                        ColorPreset = ColorPreset.MatrixGreen, GlyphSize = 19, Density = 2.6
+                    }
+                };
+                rain.Measure(new Size(1280, 720));
+                rain.Arrange(new Rect(0, 0, 1280, 720));
+                rain.UpdateLayout();
+                rain.Tick(6.0);
+                rain.InvalidateVisual();
+                var pixels = RenderFrame(rain, 1280, 720);
+                if (Environment.GetEnvironmentVariable("CYPH_PREVIEW") is string folder)
+                {
+                    Directory.CreateDirectory(folder);
+                    SavePng(rain, 1280, 720, Path.Combine(folder, "v13_clock_200.png"));
+                }
+                Assert.Equal(288, new Cyph3rfall.Models.Cyph3rfallSettings { ClockSize = 288 }.Normalize().ClockSize);
+                Assert.True(pixels.Count(p => (p & 0xffffff) != 0) > 1000);
+            }
+            catch (Exception e) { error = e; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public void RainCanvasSurvivesTinyInitialSize()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var rain = new RainCanvas
+                {
+                    Settings = new() { ShowClock = true, ShowDate = true, ClockSize = 80 }
+                };
+                foreach (var (width, height) in new[] { (1, 1), (2, 2), (8, 8), (15, 15), (16, 16), (64, 36), (1280, 720) })
+                {
+                    rain.Tick(0.2);
+                    RenderFrame(rain, width, height);
+                }
             }
             catch (Exception e) { error = e; }
         });

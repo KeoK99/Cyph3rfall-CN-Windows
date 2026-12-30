@@ -15,7 +15,9 @@ public static class VisualProfile
         ["chromafall"]="Chromafall", ["spectrafall"]="Spectrafall", ["spectrafallSpeed"]="SpectrafallSpeed",
         ["classicDense"]="ClassicDenseMode", ["columnSpacing"]="ColumnSpacingIndex",
         ["primaryDisplayOnly"]="PrimaryDisplayOnly", ["messageEnabled"]="MessageEnabled",
-        ["message"]="Message", ["showClock"]="ShowClock", ["showDate"]="ShowDate",
+        ["message"]="Message", ["messageFont"]="MessageFont", ["messageSize"]="MessageSize",
+        ["messageHoldSeconds"]="MessageHoldSeconds", ["messageHaze"]="MessageHaze", ["hazeMode"]="HazeMode",
+        ["showClock"]="ShowClock", ["showDate"]="ShowDate",
         ["translucentClock"]="TranslucentClock",
         ["clockColorTiedToPreset"]="ClockColorTiedToPreset", ["clockFont"]="ClockFont", ["clockSize"]="ClockSize"
     };
@@ -28,11 +30,12 @@ public static class VisualProfile
         return profile.ToJsonString(new() { WriteIndented = true });
     }
 
-    public static Cyph3rfallSettings Import(string json, Cyph3rfallSettings basis)
+    public static Cyph3rfallSettings Import(string json, Cyph3rfallSettings basis,
+        Localization.UiStrings? strings = null)
     {
         if (json.Length > 1048576 || JsonNode.Parse(json) is not JsonObject profile ||
             profile["schemaVersion"]?.GetValue<int>() != 1 || !Fields.Keys.Any(profile.ContainsKey))
-            throw new InvalidDataException("Choose a Cyph3rfall version 1 JSON profile.");
+            throw new InvalidDataException((strings ?? Localization.UiStrings.SimplifiedChinese).ProfileInvalid);
         var values = JsonSerializer.SerializeToNode(basis)!;
         foreach (var (key,property) in Fields)
             if (profile[key] is { } node) values[property] = node.DeepClone();

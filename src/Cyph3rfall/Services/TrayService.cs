@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using Cyph3rfall;
+using Cyph3rfall.Localization;
 
 namespace Cyph3rfall.Services;
 
@@ -13,15 +14,20 @@ public sealed class TrayService : IDisposable
 {
     private readonly StartupService _startup;
     private readonly NotifyIcon _notify;
+    private UiStrings _strings;
+    private ToolStripMenuItem? _startNowItem;
     private ToolStripMenuItem? _launchAtLoginItem;
+    private ToolStripMenuItem? _settingsItem;
+    private ToolStripMenuItem? _quitItem;
 
     public event EventHandler? StartNowRequested;
     public event EventHandler? SettingsRequested;
     public event EventHandler? ExitRequested;
 
-    public TrayService(StartupService startup)
+    public TrayService(StartupService startup, UiStrings? strings = null)
     {
         _startup = startup;
+        _strings = strings ?? UiStrings.SimplifiedChinese;
 
         _notify = new NotifyIcon
         {
@@ -49,25 +55,37 @@ public sealed class TrayService : IDisposable
         var menu = new ContextMenuStrip();
         menu.Opening += OnMenuOpening;
 
-        menu.Items.Add(new ToolStripMenuItem("Start Now", null,
+        _startNowItem = new ToolStripMenuItem(_strings.TrayStartNow, null,
             (_, _) => StartNowRequested?.Invoke(this, EventArgs.Empty))
-        { Font = new Font(SystemFonts.MenuFont!, FontStyle.Bold) });
+        { Font = new Font(SystemFonts.MenuFont!, FontStyle.Bold) };
+        menu.Items.Add(_startNowItem);
 
         menu.Items.Add(new ToolStripSeparator());
 
-        _launchAtLoginItem = new ToolStripMenuItem("Launch at Login", null,
+        _launchAtLoginItem = new ToolStripMenuItem(_strings.TrayLaunchAtLogin, null,
             (_, _) => ToggleLaunchAtLogin());
         menu.Items.Add(_launchAtLoginItem);
 
-        menu.Items.Add(new ToolStripMenuItem("Settings…", null,
-            (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty)));
+        _settingsItem = new ToolStripMenuItem(_strings.TraySettings, null,
+            (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty));
+        menu.Items.Add(_settingsItem);
 
         menu.Items.Add(new ToolStripSeparator());
 
-        menu.Items.Add(new ToolStripMenuItem("Quit Cyph3rfall", null,
-            (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty)));
+        _quitItem = new ToolStripMenuItem(string.Format(_strings.TrayQuitFormat, "Cyph3rfall"), null,
+            (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
+        menu.Items.Add(_quitItem);
 
         return menu;
+    }
+
+    public void SetLanguage(UiStrings strings)
+    {
+        _strings = strings;
+        if (_startNowItem is not null) _startNowItem.Text = strings.TrayStartNow;
+        if (_launchAtLoginItem is not null) _launchAtLoginItem.Text = strings.TrayLaunchAtLogin;
+        if (_settingsItem is not null) _settingsItem.Text = strings.TraySettings;
+        if (_quitItem is not null) _quitItem.Text = string.Format(strings.TrayQuitFormat, "Cyph3rfall");
     }
 
     private void OnMenuOpening(object? sender, CancelEventArgs e)

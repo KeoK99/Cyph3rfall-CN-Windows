@@ -30,19 +30,23 @@ public enum ColorPreset
 /// </summary>
 public static class ColorPresetPalette
 {
-    public static string DisplayName(ColorPreset preset) => preset switch
+    public static string DisplayName(ColorPreset preset, Localization.UiStrings? strings = null)
     {
-        ColorPreset.MatrixGreen => "Green",
-        ColorPreset.Amber       => "Amber",
-        ColorPreset.Cyan        => "Cyan",
-        ColorPreset.White       => "White",
-        ColorPreset.Purple      => "Purple",
-        ColorPreset.Blue        => "Blue",
-        ColorPreset.Red         => "Red",
-        ColorPreset.Orange      => "Orange",
-        ColorPreset.Pink        => "Pink",
-        _ => throw new ArgumentOutOfRangeException(nameof(preset)),
-    };
+        var s = strings ?? Localization.UiStrings.SimplifiedChinese;
+        return preset switch
+        {
+            ColorPreset.MatrixGreen => s.ColorGreen,
+            ColorPreset.Amber       => s.ColorAmber,
+            ColorPreset.Cyan        => s.ColorCyan,
+            ColorPreset.White       => s.ColorWhite,
+            ColorPreset.Purple      => s.ColorPurple,
+            ColorPreset.Blue        => s.ColorBlue,
+            ColorPreset.Red         => s.ColorRed,
+            ColorPreset.Orange      => s.ColorOrange,
+            ColorPreset.Pink        => s.ColorPink,
+            _ => throw new ArgumentOutOfRangeException(nameof(preset)),
+        };
+    }
 
     public static Color Foreground(ColorPreset preset) => preset switch
     {

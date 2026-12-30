@@ -41,7 +41,11 @@ public sealed partial class RainCanvas : FrameworkElement
             _settings = value.Normalize();
             if (previous.MessageEnabled == _settings.MessageEnabled &&
                 (!_settings.MessageEnabled || (previous.Message == _settings.Message &&
+                    previous.MessageFont == _settings.MessageFont &&
+                    previous.MessageSize == _settings.MessageSize &&
+                    previous.MessageHoldSeconds == _settings.MessageHoldSeconds &&
                     previous.PrimaryDisplayOnly == _settings.PrimaryDisplayOnly)) &&
+                previous.HazeMode == _settings.HazeMode && previous.MessageHaze == _settings.MessageHaze &&
                 previous.GlyphSize == _settings.GlyphSize && previous.TrailLength == _settings.TrailLength &&
                 previous.Density == _settings.Density &&
                 previous.ClassicDenseMode == _settings.ClassicDenseMode && previous.ColumnSpacingIndex == _settings.ColumnSpacingIndex)
@@ -53,6 +57,7 @@ public sealed partial class RainCanvas : FrameworkElement
                     foreach (var column in _columns) column.ScaleSpeed(ratio);
                     _effective = _effective with { SpeedMultiplier = _settings.SpeedMultiplier * _dpi.DpiScaleY };
                 }
+                if (MessageRow != null) MessageRow.HoldSeconds = _settings.MessageHoldSeconds;
                 return;
             }
             Rebuild();
@@ -78,6 +83,7 @@ public sealed partial class RainCanvas : FrameworkElement
     private readonly List<Int32Rect> _dirtyRectangles = new();
 
     private static readonly Typeface MonoTypeface = new("Consolas");
+    private readonly RainClockLight _clockLight = new();
 
     protected override void OnRenderSizeChanged(SizeChangedInfo info)
     {
@@ -129,8 +135,14 @@ public sealed partial class RainCanvas : FrameworkElement
         string phrase = _settings.MessageEnabled && (IsPrimary || !_settings.PrimaryDisplayOnly)
             ? _settings.Message.Trim() : "";
         int count = System.Globalization.StringInfo.ParseCombiningCharacters(phrase).Length;
+        // 每颗消息字占用若干雨滴列，间距随消息字号增长，避免大字号挤在一起。
+        double baseStep = Math.Ceiling(cell * spacingMultiplier);
+        double messagePixels = _settings.MessageSize * _dpi.DpiScaleY;
+        double stride = MessageStride(phrase, baseStep, messagePixels);
+        int messageSpan = count > 0 ? (int)Math.Ceiling((count - 1) * stride + 1) : 0;
         // Fit small preview surfaces by shrinking the entire grid together.
-        if (count > 0) cell = Math.Min(cell, Math.Max(1, Math.Floor(size.Width / count)) / spacingMultiplier);
+        if (count > 0)
+            cell = Math.Min(cell, Math.Max(1, Math.Floor(size.Width / Math.Max(1, messageSpan))) / spacingMultiplier);
         _cellPixels = cell;
         double colStep = Math.Ceiling(cell * spacingMultiplier);
 
@@ -164,8 +176,9 @@ public sealed partial class RainCanvas : FrameworkElement
         // fractional remainder as the probability of one extra.
         int totalSlots = Math.Max(1, (int)(size.Width / colStep));
         // Equal margins on either side of the message, even for odd lengths.
-        if (count > 0 && totalSlots > count && (totalSlots - count) % 2 != 0) totalSlots--;
-        MessageRow = count == 0 ? null : new RainMessage(phrase, totalSlots, size.Height, cell);
+        if (count > 0 && totalSlots > messageSpan && (totalSlots - messageSpan) % 2 != 0) totalSlots--;
+        MessageRow = count == 0 ? null
+            : new RainMessage(phrase, totalSlots, size.Height, cell, stride, _settings.MessageHoldSeconds);
         int guaranteed = (int)effectiveDensity;
         double extraProb = effectiveDensity - guaranteed;
 
@@ -250,6 +263,21 @@ public sealed partial class RainCanvas : FrameworkElement
 
             if (_currentDirtyTiles is null || _previousDirtyTiles is null) return;
 
+            // 1.6 朦胧模式开启时，时钟不是独立图层：只构建亮度场，由主雨幕同一批下落字符提亮显现。
+            // 关闭时恢复原清晰字体叠加层（由 DrawOverlay 绘制），此处禁用亮度场。
+            if (_settings.HazeMode && (_settings.ShowClock || _settings.ShowDate))
+            {
+                string timeText = _settings.ShowClock ? DateTime.Now.ToString("t") : "";
+                string dateText = _settings.ShowDate ? DateTime.Now.ToString("D") : "";
+                _clockLight.Prepare(timeText, dateText,
+                    ClockFonts.Installed.Resolve(_settings.ClockFont), _settings.ClockSize,
+                    _dpi.DpiScaleX, _dpi.DpiScaleY, _time, _pixelWidth, _pixelHeight);
+            }
+            else
+            {
+                _clockLight.Prepare("", "", "", 0, 1, 1, 0, _pixelWidth, _pixelHeight);
+            }
+
             // Pass 1 — mark tiles occupied by the current frame. The union of
             // current and previous tiles covers both drawing and erasure.
             _currentDirtyTiles.Clear();
@@ -265,7 +293,8 @@ public sealed partial class RainCanvas : FrameworkElement
                     _currentDirtyTiles.Mark(new Int32Rect(x - radius, Position(col.HeadY).Row - radius, side, side + 1));
                 }
                 int right = Math.Min(_pixelWidth, x + _atlas.CellPixelSize);
-                int top = Math.Max(0, (int)Math.Floor(col.HeadY - (col.TrailLength - 1) * cell));
+                int trailSpan = col.TrailLength + (_clockLight.Enabled ? 14 : 0);
+                int top = Math.Max(0, (int)Math.Floor(col.HeadY - (trailSpan - 1) * cell));
                 int bottom = Math.Min(_pixelHeight, (int)Math.Floor(col.HeadY) + _atlas.CellPixelSize + 1);
                 if (top < bottom && x < right)
                     _currentDirtyTiles.Mark(new Int32Rect(x,top,right-x,bottom-top));
@@ -274,6 +303,10 @@ public sealed partial class RainCanvas : FrameworkElement
             bool lightMessage = _settings.ShowGlow && MessageRow is { Lit: > 0, Alpha: > .4 };
             if (lightMessage)
                 foreach (var halo in _letterHalos) _currentDirtyTiles.Mark(halo.Bounds);
+            bool hazeMessage = _settings.HazeMode && _settings.MessageHaze &&
+                MessageRow is { Lit: > 0, Alpha: > .02 };
+            if (hazeMessage)
+                foreach (var haze in _letterHazeMasks) _currentDirtyTiles.Mark(haze.Bounds);
 
             _dirtyRectangles.Clear();
             if (_forceFullClear)
@@ -299,16 +332,37 @@ public sealed partial class RainCanvas : FrameworkElement
             foreach (var col in _columns)
                 DrawColumn(basePtr, stride, col, cell, fg, head);
 
+            // 笔画内已有雨滴按柔和亮度场提亮，轮廓由亮度深浅精确显现。
+            if (_clockLight.Enabled)
+                _clockLight.Apply(basePtr, stride, _pixelWidth, _pixelHeight,
+                    _settings.TranslucentClock, _settings.ClockColorTiedToPreset);
+
             if (lightMessage)
             {
                 var row = MessageRow!;
-                byte strength = (byte)Math.Round(255 * .7 * row.Alpha);
-                var tint = Table(fg);
+                var glow = MessageInk((fg, head), false);
+                var tint = Table(Color.FromRgb(glow.R, glow.G, glow.B));
+                byte strength = (byte)Math.Round(255 * .55 * row.Alpha * (glow.A / 255d));
                 for (int i = 0; i < _letterHalos.Length; i++)
                 {
                     if ((row.Lit & (1u << i)) == 0) continue;
                     var (mask, bounds) = _letterHalos[i];
                     BlendGlyph(basePtr, stride, _pixelWidth, _pixelHeight, mask, bounds.X, bounds.Y, strength, tint);
+                }
+            }
+
+            if (hazeMessage)
+            {
+                var row = MessageRow!;
+                var ink = MessageInk((fg, head), row.Alpha > .5);
+                var table = Table(Color.FromRgb(ink.R, ink.G, ink.B));
+                byte strength = (byte)Math.Round(255 * row.Alpha * (ink.A / 255d) * 0.88);
+                for (int i = 0; i < _letterHazeMasks.Length; i++)
+                {
+                    if ((row.Lit & (1u << i)) == 0) continue;
+                    var (mask, bounds) = _letterHazeMasks[i];
+                    BlendGlyph(basePtr, stride, _pixelWidth, _pixelHeight, mask,
+                        bounds.X, bounds.Y, strength, table);
                 }
             }
 
@@ -351,26 +405,78 @@ public sealed partial class RainCanvas : FrameworkElement
         }
         var trailTable = Table(fg);
         int x = (int)Math.Round(col.X);
-        for (int i = 0; i < col.TrailLength; i++)
+        int glyphCell = _atlas.CellPixelSize;
+        bool clockOn = _clockLight.Enabled;
+        float litGain = 0.32f;
+        Color dateTint = Color.FromRgb(
+            (byte)Math.Min(255, head.R + 115),
+            (byte)Math.Min(255, head.G + 115),
+            (byte)Math.Min(255, head.B + 115));
+        int extra = clockOn ? 14 : 0;
+        for (int i = 0; i < col.TrailLength + extra; i++)
         {
             var (y, phase) = Position(col.HeadY - i * cell);
+            bool extended = i >= col.TrailLength;
+            float lit = 0;
+            byte kind = 0;
+            if (clockOn)
+            {
+                var (light, k) = _clockLight.Sample(x, y, glyphCell);
+                kind = k;
+                if (light > 0.09f) lit = Math.Clamp(light * litGain, 0f, 1f);
+            }
+            // 延长段复用同一列正在下落的字符，只在时间/日期笔画核心显现，
+            // 使笔画被现有雨滴字符自然填充，而不是另起一层时钟字符。
+            if (extended && lit <= 0.02f) continue;
+            uint[]? ink = null;
+            if (lit > 0)
+            {
+                Color target = kind == 1 || !_settings.ClockColorTiedToPreset ? Colors.White : dateTint;
+                ink = Table(LerpColor(i == 0 ? head : fg, target, lit * 0.70f));
+            }
             if (i == 0 && _settings.ShowGlow)
             {
                 int r = _atlas.GlowRadius;
-                if (y + _atlas.CellPixelSize + r + 1 > 0 && y - r < _pixelHeight)
+                if (y + glyphCell + r + 1 > 0 && y - r < _pixelHeight)
                     BlendGlyph(frameBase, stride, _pixelWidth, _pixelHeight,
                         _atlas.Halo(col.Glyphs[0], phase), x - r, y - r, 204,
-                        col.FlashTimer > 0 ? Table(Colors.White) : trailTable);
+                        ink ?? (col.FlashTimer > 0 ? Table(Colors.White) : trailTable));
             }
-            if (y + _atlas.CellPixelSize + 1 <= 0) break;
+            if (y + glyphCell + 1 <= 0) break;
             if (y >= _pixelHeight) continue;
-            byte alpha = i == 0 ? (byte)255 : col.TrailOpacities[i];
+            byte alpha = i == 0 ? (byte)255 : extended ? (byte)(115 + 100 * lit) : col.TrailOpacities[i];
+            if (lit > 0) alpha = (byte)Math.Max((int)alpha, 150 + 45 * lit);
             if (alpha == 0) continue;
-            var mask = _atlas.Mask(col.Glyphs[i], phase);
-            var color = i != 0 ? trailTable : Table(col.FlashTimer > 0 ? Colors.White : head);
+            var mask = _atlas.Mask(extended ? col.Glyphs[i % col.TrailLength] : col.Glyphs[i], phase);
+            var color = ink ?? (i != 0 ? trailTable : Table(col.FlashTimer > 0 ? Colors.White : head));
             BlendGlyph(frameBase, stride, _pixelWidth, _pixelHeight, mask, x, y, alpha, color);
+
+            // 仅在笔画核心补一颗半格偏移的同列下落字符，避免整块过密发白；
+            // 仍复用同一列的字符与下落相位，不新增图层。
+            if (clockOn && lit > 0.06f)
+            {
+                int sx = x + glyphCell / 2, sy = y + glyphCell / 2;
+                var (light2, kind2) = _clockLight.Sample(sx, sy, glyphCell);
+                if (light2 > 0.14f)
+                {
+                    float lit2 = Math.Clamp(light2 * litGain, 0f, 1f);
+                    Color target2 = kind2 == 1 || !_settings.ClockColorTiedToPreset
+                        ? Colors.White : dateTint;
+                    var ink2 = Table(LerpColor(i == 0 ? head : fg, target2, lit2 * 0.70f));
+                    var (_, phase2) = Position(col.HeadY - i * cell - cell * 0.5);
+                    var subMask = _atlas.Mask(col.Glyphs[(i + 3) % col.TrailLength], phase2);
+                    byte alpha2 = (byte)(120 + 85 * lit2);
+                    BlendGlyph(frameBase, stride, _pixelWidth, _pixelHeight, subMask,
+                        sx, sy, alpha2, ink2);
+                }
+            }
         }
     }
+
+    private static Color LerpColor(Color a, Color b, float t) => Color.FromRgb(
+        (byte)(a.R + (b.R - a.R) * t),
+        (byte)(a.G + (b.G - a.G) * t),
+        (byte)(a.B + (b.B - a.B) * t));
 
     // Reuse the 256 possible premultiplied colors for each active tint.
     // Spectrafall changes hues over time, so bound the cache.

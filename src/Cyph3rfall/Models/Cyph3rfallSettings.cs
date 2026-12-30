@@ -1,3 +1,4 @@
+using Cyph3rfall.Localization;
 using Cyph3rfall.Rendering;
 
 namespace Cyph3rfall.Models;
@@ -8,11 +9,18 @@ namespace Cyph3rfall.Models;
 /// </summary>
 public sealed record Cyph3rfallSettings
 {
+    public UiLanguage Language { get; init; } = UiLanguage.SimplifiedChinese;
     public bool Chromafall { get; init; }
     public bool Spectrafall { get; init; }
     public int SpectrafallSpeed { get; init; } = 1;
     public bool MessageEnabled { get; init; }
     public string Message { get; init; } = "";
+    public string MessageFont { get; init; } = "Consolas";
+    public double MessageSize { get; init; } = 14;
+    /// <summary>消息完整显示后的停留秒数（默认 5 秒）。</summary>
+    public double MessageHoldSeconds { get; init; } = 5;
+    public bool MessageHaze { get; init; } = true;
+    public bool HazeMode { get; init; } = true;
     public bool ShowClock { get; init; }
     public bool TranslucentClock { get; init; } = true;
     public bool ShowDate { get; init; }
@@ -22,6 +30,7 @@ public sealed record Cyph3rfallSettings
 
     public Cyph3rfallSettings Normalize() => this with
     {
+        Language = Enum.IsDefined(Language) ? Language : UiLanguage.SimplifiedChinese,
         GlyphSize = Math.Clamp(GlyphSize,8,32),
         SpeedMultiplier = Math.Clamp(SpeedMultiplier,.1,4),
         Density = Math.Clamp(Density,.1,5),
@@ -30,8 +39,11 @@ public sealed record Cyph3rfallSettings
         ColorPreset = Enum.IsDefined(ColorPreset) ? ColorPreset : ColorPreset.MatrixGreen,
         Chromafall = Chromafall && !Spectrafall,
         SpectrafallSpeed = Math.Clamp(SpectrafallSpeed,0,2),
-        ClockSize = Math.Clamp(ClockSize,36,144),
+        ClockSize = Math.Clamp(ClockSize,36,288),
         ClockFont = ClockFont is {Length: >0 and <=100} && !ClockFont.Any(c => char.IsControl(c) || ":/\\#".Contains(c)) ? ClockFont : ClockFonts.Default,
+        MessageFont = MessageFont is {Length: >0 and <=100} && !MessageFont.Any(c => char.IsControl(c) || ":/\\#".Contains(c)) ? MessageFont : "Consolas",
+        MessageSize = Math.Clamp(MessageSize,8,72),
+        MessageHoldSeconds = Math.Clamp(MessageHoldSeconds,1,30),
         Message = RainMessage.Normalize(Message),
         IdleTimeoutSeconds = Math.Clamp(IdleTimeoutSeconds,0,1800)
     };

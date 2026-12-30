@@ -68,7 +68,7 @@ public class GlowTests
                     for (int x = 170; x < 790; x++)
                         if ((lit[y*w+x] & 0xff00) > (original[y*w+x] & 0xff00)) brighter++;
                 Assert.True(brighter > 2000);
-                row.Advance(2);
+                row.Advance(4);
                 Assert.True(row.Alpha < .4);
                 Assert.False(Capture(true,null).SequenceEqual(Capture(false,null)));
             }

@@ -8,22 +8,22 @@ if /I not "%PROCESSOR_ARCHITECTURE%"=="AMD64" (
   echo This build requires Windows x64.
   goto failed
 )
-if not exist "%~dp0Cyph3rfallCN.scr" (
+if not exist "%~dp0Cyph3rfallCN16.scr" (
   echo Extract the entire folder before running InstallCN.cmd.
   goto failed
 )
 if exist "%SystemRoot%\System32\Cyph3rfall.scr" (
   echo Close Screen Saver Settings and quit the optional tray app before updating.
-  choice /M "Replace the installed Cyph3rfall screen saver with version 1.1"
+  choice /M "Replace the installed Cyph3rfall screen saver with version 1.6"
   if errorlevel 2 exit /b 1
   if not errorlevel 1 exit /b 1
 )
-copy /b /y "%~dp0Cyph3rfallCN.scr" "%SystemRoot%\System32\Cyph3rfall.scr" >nul
+copy /b /y "%~dp0Cyph3rfallCN16.scr" "%SystemRoot%\System32\Cyph3rfall.scr" >nul
 if errorlevel 1 (
   echo Copy failed. Right-click InstallCN.cmd and choose Run as administrator.
   goto failed
 )
-fc /b "%~dp0Cyph3rfallCN.scr" "%SystemRoot%\System32\Cyph3rfall.scr" >nul
+fc /b "%~dp0Cyph3rfallCN16.scr" "%SystemRoot%\System32\Cyph3rfall.scr" >nul
 if errorlevel 1 (
   echo File verification failed. Close any running preview and retry.
   goto failed

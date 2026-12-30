@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Cyph3rfall.Localization;
 using Cyph3rfall.Services;
 using Cyph3rfall.Windows;
 using Cyph3rfall.Rendering;
@@ -15,10 +16,12 @@ public class AboutTests
     [Fact]
     public void UpdateMessages()
     {
-        Assert.Contains("latest", ReleaseCheck.Describe("v" + ReleaseCheck.Current));
-        Assert.Contains("latest", ReleaseCheck.Describe("v1.0.0"));
-        Assert.Contains("available", ReleaseCheck.Describe("v99.0.0"));
-        Assert.Contains("Could not", ReleaseCheck.Describe("preview"));
+        Assert.Contains("最新", ReleaseCheck.Describe("v" + ReleaseCheck.Current));
+        Assert.Contains("最新", ReleaseCheck.Describe("v1.0.0"));
+        Assert.Contains("可用", ReleaseCheck.Describe("v99.0.0"));
+        Assert.Contains("无法", ReleaseCheck.Describe("preview"));
+        Assert.Contains("latest", ReleaseCheck.Describe("v" + ReleaseCheck.Current, UiStrings.English));
+        Assert.Contains("available", ReleaseCheck.Describe("v99.0.0", UiStrings.English));
     }
 
     private static T? FindChild<T>(DependencyObject root, Predicate<T> matches) where T : DependencyObject
@@ -60,7 +63,9 @@ public class AboutTests
                     dialog.Show();
                     var tabs = (TabControl)dialog.FindName("Tabs");
                     var visible = tabs.Items.Cast<TabItem>().Where(t => t.Visibility == Visibility.Visible).ToArray();
-                    Assert.Equal(new[] {"Rain","Message","Clock","Profiles","About"}, visible.Select(t => t.Header.ToString()));
+                    var s = UiStrings.SimplifiedChinese;
+                    Assert.Equal(new[] {s.TabRain, s.TabMessage, s.TabClock, s.TabProfiles, s.TabAbout},
+                        visible.Select(t => t.Header.ToString()));
                     Assert.Equal(2, ((Slider)dialog.FindName("Idle")).Value);
                     Assert.Contains(ReleaseCheck.Current.ToString(), ((TextBlock)dialog.FindName("AboutVersion")).Text);
                     var mode = (ComboBox)dialog.FindName("Mode");
@@ -99,7 +104,8 @@ public class AboutTests
                     density.Value = 1.5;
                     var picker = (ComboBox)dialog.FindName("Preset");
                     var title = (TextBlock)dialog.FindName("Brand");
-                    Assert.Equal($"for Windows    /    Version: {ReleaseCheck.Current}", ((TextBlock)dialog.FindName("SidebarVersion")).Text);
+                    Assert.Equal(string.Format(s.SidebarVersionFormat, ReleaseCheck.Current),
+                        ((TextBlock)dialog.FindName("SidebarVersion")).Text);
                     picker.IsDropDownOpen = true;
                     picker.UpdateLayout();
                     foreach (var color in Enum.GetValues<ColorPreset>())
@@ -109,7 +115,7 @@ public class AboutTests
                         var swatch = FindChild<Border>(item, b => b.Width == 18);
                         Assert.NotNull(swatch);
                         Assert.Equal(ColorPresetPalette.Foreground(color), Assert.IsType<SolidColorBrush>(swatch.Background).Color);
-                        Assert.NotNull(FindChild<TextBlock>(item, t => t.Text == ColorPresetPalette.DisplayName(color)));
+                        Assert.NotNull(FindChild<TextBlock>(item, t => t.Text == ColorPresetPalette.DisplayName(color, s)));
                     }
                     picker.IsDropDownOpen = false;
                     foreach (var color in Enum.GetValues<ColorPreset>())
@@ -122,8 +128,9 @@ public class AboutTests
                     var rain = (RainCanvas)dialog.FindName("Rain");
                     ((Slider)dialog.FindName("Glyph")).Value = 24;
                     rain.Settings = rain.Settings with { Spectrafall = mode.SelectedIndex == 2, ColorPreset = (ColorPreset)picker.SelectedIndex, GlyphSize = 24 };
-                    foreach (var tab in visible)
+                    for (int tabIndex = 0; tabIndex < visible.Length; tabIndex++)
                     {
+                        var tab = visible[tabIndex];
                         tabs.SelectedItem = tab;
                         dialog.UpdateLayout();
                         var view = (FrameworkElement)dialog.Content;
@@ -140,7 +147,7 @@ public class AboutTests
                         {
                             var encoder = new PngBitmapEncoder();
                             encoder.Frames.Add(BitmapFrame.Create(image));
-                            using var output = File.Create(Path.Combine(folder,$"{theme}-{tab.Header}.png"));
+                            using var output = File.Create(Path.Combine(folder, $"{theme}-tab{tabIndex}.png"));
                             encoder.Save(output);
                         }
                     }
